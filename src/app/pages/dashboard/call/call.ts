@@ -30,7 +30,7 @@ import type {
 } from '../../../shared/models/video/video.model';
 import { Subscription } from 'rxjs';
 import { FormsModule } from '@angular/forms';
-import { NgForOf, NgIf } from '@angular/common';
+import { AsyncPipe, NgForOf, NgIf } from '@angular/common';
 import { ICharacter } from '../../../shared/models/user/character.model';
 import { TabService } from '../../../shared/services/tab/tab-service';
 import { SoundCloudService } from '../../../shared/services/playlist/soundcloud.service';
@@ -266,7 +266,7 @@ interface CallSessionNoteUpdatedEventDetail {
   templateUrl: './call.html',
   styleUrls: ['./call.scss'],
   standalone: true,
-  imports: [FormsModule, NgForOf, NgIf, SpotifyPlayer, MatIconModule, MatTooltipModule, MatMenuModule, MatSnackBarModule, MarkdownComponent, VaultMapComponent, MilkdownEditorComponent, CallVideoOverlayComponent, BroadcastScaleControlsComponent, BroadcastResizeHandleComponent]
+  imports: [FormsModule, NgForOf, NgIf, AsyncPipe, SpotifyPlayer, MatIconModule, MatTooltipModule, MatMenuModule, MatSnackBarModule, MarkdownComponent, VaultMapComponent, MilkdownEditorComponent, CallVideoOverlayComponent, BroadcastScaleControlsComponent, BroadcastResizeHandleComponent]
 })
 export class Call implements OnInit, OnDestroy, OnChanges {
   @Input() channelId!: string;
@@ -321,6 +321,8 @@ export class Call implements OnInit, OnDestroy, OnChanges {
   localParticipantPing: number | undefined;
   localParticipantDiagnostics?: ParticipantMediaDiagnostics;
   micInputLevel = 0;
+  /** Set true when a `.mic-level-meter` is shown in call.html again (both are commented out today). */
+  private readonly isMicLevelMeterVisible = false;
   isSessionRecording = false;
   sessionRecordingDurationSeconds = 0;
   sessionRecordingError = '';
@@ -2556,6 +2558,21 @@ export class Call implements OnInit, OnDestroy, OnChanges {
     this.setSoundCloudVolume(this.soundCloudVolumePercent + delta);
   }
 
+  soundCloudTogglePlay() {
+    if (!this.isServerOwner) return;
+    void this.spotify.togglePlay().catch(() => undefined);
+  }
+
+  soundCloudNextTrack() {
+    if (!this.isServerOwner) return;
+    void this.spotify.nextTrack().catch(() => undefined);
+  }
+
+  soundCloudPreviousTrack() {
+    if (!this.isServerOwner) return;
+    void this.spotify.previousTrack().catch(() => undefined);
+  }
+
   getSoundCloudVolumeIcon(): string {
     if (this.soundCloudVolumePercent <= 0) return 'volume_off';
     if (this.soundCloudVolumePercent < 50) return 'volume_down';
@@ -3717,7 +3734,8 @@ export class Call implements OnInit, OnDestroy, OnChanges {
 
   private syncMicInputMonitor() {
     const track = this.getActiveMicTrack();
-    if (!track || track.readyState !== 'live') {
+    // The monitor re-renders the whole call view 10x/s, so it only runs while a meter is on screen.
+    if (!this.isMicLevelMeterVisible || !track || track.readyState !== 'live') {
       this.stopMicInputMonitor();
       return;
     }

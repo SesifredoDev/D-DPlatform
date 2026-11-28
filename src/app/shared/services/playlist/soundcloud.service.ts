@@ -310,6 +310,37 @@ export class SoundCloudService {
     }
   }
 
+  /** Throws away the current queue (and its history), shuffles `tracks` and plays them in that order. */
+  async playQueue(tracks: Array<{ uri: string; metadata?: Partial<SoundCloudSearchResult> }>): Promise<any> {
+    const items = this.shuffleTracks(
+      tracks
+        .map(({ uri, metadata }) => this.resolveTrack(uri, metadata))
+        .filter((item): item is SoundCloudSearchResult => !!item)
+    );
+    if (!items.length) return null;
+
+    this.localQueue = items;
+    this.queueIndex = 0;
+    await this.loadQueue();
+    return this.play(items[0].uri, 0, false, undefined, items[0]);
+  }
+
+  /** Fisher–Yates shuffle that avoids starting on the song that is already playing. */
+  private shuffleTracks(items: SoundCloudSearchResult[]): SoundCloudSearchResult[] {
+    const shuffled = [...items];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+
+    const currentUri = this.currentTrack$.value?.uri;
+    if (shuffled.length > 1 && currentUri && shuffled[0].uri === currentUri) {
+      const swapIndex = 1 + Math.floor(Math.random() * (shuffled.length - 1));
+      [shuffled[0], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[0]];
+    }
+    return shuffled;
+  }
+
   async addToQueue(uri: string): Promise<any> {
     const item = this.resolveTrack(uri) ?? this.createExternalTrack(uri, 'track');
     this.localQueue.push(item);
@@ -733,11 +764,12 @@ export class SoundCloudService {
   private updateSavedMetadata(track: SoundCloudSearchResult) {
     const index = this.savedItems$.value.findIndex(item => item.uri === track.uri);
     if (index < 0) return;
+    const merged = { ...this.savedItems$.value[index], ...track };
+    // Replaying a song usually changes nothing; skip the full-library rewrite and savedItems$ emission.
+    if (JSON.stringify(merged) === JSON.stringify(this.savedItems$.value[index])) return;
+
     const next = [...this.savedItems$.value];
-    next[index] = {
-      ...next[index],
-      ...track
-    };
+    next[index] = merged;
     this.setSavedItems(next);
   }
 

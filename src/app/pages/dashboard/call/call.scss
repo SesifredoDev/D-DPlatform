@@ -2286,11 +2286,22 @@
   box-shadow: 0 16px 38px rgba(0, 0, 0, 0.48);
   color: white;
   opacity: 0;
-  pointer-events: none;
   transform: translate(-50%, 8px);
-  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+  // Closing waits a moment so the cursor can cross from the button to the popover.
+  // Visibility (not pointer-events) gates interaction, so it stays usable until fully hidden.
+  transition: opacity 0.16s ease 0.3s, transform 0.16s ease 0.3s, visibility 0s linear 0.46s;
   visibility: hidden;
   backdrop-filter: blur(18px);
+
+  // Invisible bridge over the gap above the button, so the hover isn't lost in between.
+  &::before {
+    content: '';
+    position: absolute;
+    left: -12px;
+    right: -12px;
+    bottom: -16px;
+    height: 16px;
+  }
 
   &::after {
     content: '';
@@ -2309,9 +2320,83 @@
 .spotify-volume-control:hover .music-volume-popover,
 .spotify-volume-control:focus-within .music-volume-popover {
   opacity: 1;
-  pointer-events: auto;
   transform: translate(-50%, 0);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0s;
   visibility: visible;
+}
+
+.music-playback-controls {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.music-playback-track {
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-playback-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.06);
+    color: white;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease;
+
+    &:hover:not(:disabled) {
+      background: rgba(29, 185, 84, 0.18);
+      border-color: rgba(29, 185, 84, 0.38);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    mat-icon {
+      width: 18px;
+      height: 18px;
+      font-size: 18px;
+    }
+  }
+
+  .music-playback-toggle {
+    width: 38px;
+    height: 38px;
+    background: #1DB954;
+    border-color: #1DB954;
+    color: #0b1f12;
+
+    &:hover:not(:disabled) {
+      background: #22cf61;
+      border-color: #22cf61;
+    }
+
+    mat-icon {
+      width: 22px;
+      height: 22px;
+      font-size: 22px;
+    }
+  }
 }
 
 .music-volume-readout {

@@ -92,6 +92,10 @@ export class SpotifyPlayer implements OnInit, DoCheck, OnDestroy {
     void this.loadMoodOptions();
     this.savedItemsSub = this.spotify.savedItems$.subscribe(() => {
       void this.refreshSavedSearch().catch(() => undefined);
+      // The catalog is loaded once; only retry here if that first load failed.
+      if (!this.songCatalog.length) {
+        void this.loadMoodOptions();
+      }
     });
   }
 
@@ -209,7 +213,6 @@ export class SpotifyPlayer implements OnInit, DoCheck, OnDestroy {
 
       this.applyResults(results);
       this.activeCategory = 'all';
-      void this.loadMoodOptions();
     } catch {
       if (this.isCurrentSearchRequest(requestId)) {
         this.libraryMessage = 'Could not refresh your saved music library.';
@@ -386,9 +389,7 @@ export class SpotifyPlayer implements OnInit, DoCheck, OnDestroy {
 
     this.isLoadingMoodPlaylist = true;
     try {
-      const songs = await firstValueFrom(
-        this.playlistService.getSongsByMoodAndAtmosphere(mood, atmosphere)
-      );
+      const songs = await this.getCatalogSongsFor(mood, atmosphere);
       this.moodPlaylistTracks = songs.map(song => this.toTrackMetadata(song));
     } catch {
       this.moodPlaylistTracks = [];
@@ -400,9 +401,7 @@ export class SpotifyPlayer implements OnInit, DoCheck, OnDestroy {
   private async playMoodFilteredPlaylist(mood: string, atmosphere: string) {
     this.closeAttributionInfo();
     try {
-      const songs = await firstValueFrom(
-        this.playlistService.getSongsByMoodAndAtmosphere(mood, atmosphere)
-      );
+      const songs = await this.getCatalogSongsFor(mood, atmosphere);
       if (!songs.length) {
         if (mood && atmosphere) {
           this.libraryMessage = 'No songs match that mood and atmosphere.';
@@ -424,18 +423,11 @@ export class SpotifyPlayer implements OnInit, DoCheck, OnDestroy {
         return;
       }
 
-      const [firstSong, ...rest] = shuffledSongs;
-      await this.spotify.play(
-        this.toSongUri(firstSong.fileName),
-        0,
-        false,
-        undefined,
-        this.toTrackMetadata(firstSong)
-      );
-
-      for (const song of rest) {
-        await this.spotify.addToQueue(this.toSongUri(song.fileName));
-      }
+      // playQueue shuffles the songs itself.
+      await this.spotify.playQueue(songs.map(song => ({
+        uri: this.toSongUri(song.fileName),
+        metadata: this.toTrackMetadata(song)
+      })));
 
       const selectionLabel = this.getSelectionPlaybackLabel(mood, atmosphere);
       this.libraryMessage = `Playing ${shuffledSongs.length} song${shuffledSongs.length === 1 ? '' : 's'} ${selectionLabel}.`;
@@ -444,6 +436,14 @@ export class SpotifyPlayer implements OnInit, DoCheck, OnDestroy {
     } catch {
       this.libraryMessage = 'Could not start that playlist.';
     }
+  }
+
+  /** Filters the catalog already in memory; only fetches it if it hasn't loaded yet. */
+  private async getCatalogSongsFor(mood: string, atmosphere: string): Promise<Song[]> {
+    if (!this.songCatalog.length) {
+      this.songCatalog = await firstValueFrom(this.playlistService.getSongs());
+    }
+    return this.playlistService.filterSongsByMoodAndAtmosphere(this.songCatalog, mood, atmosphere);
   }
 
   private getSelectionPlaybackLabel(mood: string, atmosphere: string): string {

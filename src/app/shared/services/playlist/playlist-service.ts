@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { map, Observable } from 'rxjs';
+import { catchError, map, Observable, shareReplay, throwError } from 'rxjs';
 
 import { environment } from '../../../../environments/environment';
 
@@ -32,15 +32,41 @@ export class PlaylistService {
 
   constructor(private http: HttpClient) {}
 
-  getSongs(): Observable<Song[]> {
-    return this.http.get<Song[] | SongsResponse>(new URL('songs', this.baseUrl).toString()).pipe(
-      map(response => {
-        const items = Array.isArray(response)
-          ? response
-          : (Array.isArray(response?.items) ? response.items : []);
-        return items.map(item => this.normalizeSong(item));
-      })
-    );
+  private songs$: Observable<Song[]> | null = null;
+
+  /** The catalog is fetched once and shared; pass `forceRefresh` to fetch it again. */
+  getSongs(forceRefresh: boolean = false): Observable<Song[]> {
+    if (!this.songs$ || forceRefresh) {
+      const request$ = this.http.get<Song[] | SongsResponse>(new URL('songs', this.baseUrl).toString()).pipe(
+        map(response => {
+          const items = Array.isArray(response)
+            ? response
+            : (Array.isArray(response?.items) ? response.items : []);
+          return items.map(item => this.normalizeSong(item));
+        }),
+        catchError(error => {
+          // Don't cache a failure; the next caller retries.
+          if (this.songs$ === request$) this.songs$ = null;
+          return throwError(() => error);
+        }),
+        shareReplay({ bufferSize: 1, refCount: false })
+      );
+      this.songs$ = request$;
+    }
+    return this.songs$;
+  }
+
+  filterSongsByMoodAndAtmosphere(songs: Song[], moodName: string, atmosphereName: string): Song[] {
+    const normalizedMood = this.normalizeName(moodName);
+    const normalizedAtmosphere = this.normalizeName(atmosphereName);
+
+    return songs.filter(song => {
+      const moodMatches = !normalizedMood
+        || (song.moods ?? []).some(tag => this.normalizeName(tag?.name) === normalizedMood);
+      const atmosphereMatches = !normalizedAtmosphere
+        || (song.atmosphere ?? []).some(tag => this.normalizeName(tag?.name) === normalizedAtmosphere);
+      return moodMatches && atmosphereMatches;
+    });
   }
 
   getMoodNames(): Observable<string[]> {
@@ -67,17 +93,8 @@ export class PlaylistService {
   }
 
   getSongsByMoodAndAtmosphere(moodName: string, atmosphereName: string): Observable<Song[]> {
-    const normalizedMood = this.normalizeName(moodName);
-    const normalizedAtmosphere = this.normalizeName(atmosphereName);
-
     return this.getSongs().pipe(
-      map(items => items.filter(song => {
-        const moodMatches = !normalizedMood
-          || (song.moods ?? []).some(tag => this.normalizeName(tag?.name) === normalizedMood);
-        const atmosphereMatches = !normalizedAtmosphere
-          || (song.atmosphere ?? []).some(tag => this.normalizeName(tag?.name) === normalizedAtmosphere);
-        return moodMatches && atmosphereMatches;
-      }))
+      map(items => this.filterSongsByMoodAndAtmosphere(items, moodName, atmosphereName))
     );
   }
 

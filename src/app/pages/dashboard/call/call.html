@@ -624,6 +624,28 @@
               </button>
 
               <div class="music-volume-popover call-overlay-content" (click)="$event.stopPropagation()">
+                <div class="music-playback-controls" *ngIf="isServerOwner">
+                  <span class="music-playback-track" [title]="(spotify.currentTrack$ | async)?.name || ''">
+                    {{ (spotify.currentTrack$ | async)?.name || 'Nothing playing' }}
+                  </span>
+                  <div class="music-playback-buttons">
+                    <button type="button" (click)="soundCloudPreviousTrack()" aria-label="Previous song">
+                      <mat-icon>skip_previous</mat-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="music-playback-toggle"
+                      (click)="soundCloudTogglePlay()"
+                      [disabled]="!(spotify.currentTrack$ | async)"
+                      [attr.aria-label]="(spotify.isPaused$ | async) ? 'Play' : 'Pause'"
+                    >
+                      <mat-icon>{{ (spotify.isPaused$ | async) ? 'play_arrow' : 'pause' }}</mat-icon>
+                    </button>
+                    <button type="button" (click)="soundCloudNextTrack()" aria-label="Next song">
+                      <mat-icon>skip_next</mat-icon>
+                    </button>
+                  </div>
+                </div>
                 <div class="music-volume-readout">
                   <mat-icon>{{ getSoundCloudVolumeIcon() }}</mat-icon>
                   <strong>{{ soundCloudVolumePercent }}%</strong>
