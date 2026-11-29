@@ -31,6 +31,10 @@ export class TabService {
   private tauriUnlisten?: UnlistenFn;
   private panelCounter = 0;
   private applyingRemoteState = false;
+  // Lamport-style revision so every window converges on the newest state, no matter
+  // the order messages arrive in or which window answers a state request.
+  private revision = 0;
+  private revisionSourceId = '';
 
   constructor(private videoService: Video, private themeService: ThemeService) {
     this.broadcastChannel = this.createBroadcastChannel();
@@ -259,12 +263,26 @@ export class TabService {
   private publishTabs(tabs: Tab[]) {
     this.tabs.next(tabs);
     this.removeEmptyPanels(tabs);
+    this.bumpRevision();
     this.broadcastState();
   }
 
   private publishPanels(panels: TabPanel[]) {
     this.panels.next(panels);
+    this.bumpRevision();
     this.broadcastState();
+  }
+
+  private bumpRevision() {
+    if (this.applyingRemoteState) return;
+    this.revision += 1;
+    this.revisionSourceId = this.instanceId;
+  }
+
+  private isNewerThanLocal(revision: number, sourceId: string): boolean {
+    if (revision !== this.revision) return revision > this.revision;
+    // Concurrent edits from two windows: pick a deterministic winner everywhere.
+    return sourceId > this.revisionSourceId;
   }
 
   private removeEmptyPanels(tabs: Tab[]) {
@@ -277,7 +295,9 @@ export class TabService {
     }
   }
 
-  private applyRemoteState(tabs: Tab[], panels: TabPanel[]) {
+  private applyRemoteState(tabs: Tab[], panels: TabPanel[], revision: number, sourceId: string) {
+    this.revision = revision;
+    this.revisionSourceId = sourceId;
     this.applyingRemoteState = true;
     this.tabs.next(tabs);
     this.panels.next(panels);
@@ -285,7 +305,9 @@ export class TabService {
   }
 
   private createBroadcastChannel(): BroadcastChannel | undefined {
-    if (typeof BroadcastChannel === 'undefined') return undefined;
+    // In Tauri the event bus already reaches every window; using both delivered each
+    // message twice, which let stale copies land after newer state.
+    if (this.isTauriRuntime() || typeof BroadcastChannel === 'undefined') return undefined;
 
     const channel = new BroadcastChannel(TabService.channelName);
     channel.onmessage = event => this.handleSyncMessage(event.data as TabSyncMessage);
@@ -309,13 +331,18 @@ export class TabService {
     if (!message || message.sourceId === this.instanceId) return;
 
     if (message.type === 'state-request') {
-      this.broadcastState();
+      // A window that has never seen state must not answer with an empty one.
+      if (this.revision > 0) this.broadcastState();
       return;
     }
 
-    if (message.type === 'state' && message.tabs && message.panels) {
-      this.applyRemoteState(message.tabs, message.panels);
-    }
+    if (message.type !== 'state' || !message.tabs || !message.panels) return;
+
+    const revision = message.revision ?? 0;
+    const authorId = message.authorId ?? message.sourceId;
+    if (!this.isNewerThanLocal(revision, authorId)) return;
+
+    this.applyRemoteState(message.tabs, message.panels, revision, authorId);
   }
 
   private requestRemoteState() {
@@ -328,6 +355,8 @@ export class TabService {
     this.broadcastMessage({
       type: 'state',
       sourceId: this.instanceId,
+      authorId: this.revisionSourceId || this.instanceId,
+      revision: this.revision,
       tabs: this.tabs.value,
       panels: this.panels.value
     });

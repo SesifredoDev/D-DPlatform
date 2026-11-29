@@ -8,6 +8,7 @@ import { DndSearchDrawer } from './shared/components/dnd-search-drawer/dnd-searc
 import { DiceRollOverlayComponent } from './shared/components/dice-roll-overlay/dice-roll-overlay.component';
 import { MediaMiniPlayerComponent } from './shared/components/media-mini-player/media-mini-player.component';
 import {environment} from '../environments/environment';
+import { CrossWindowFeaturesService } from './shared/services/window-state/cross-window-features.service';
 
 @Component({
   selector: 'app-root',
@@ -29,7 +30,9 @@ export class App implements OnInit, OnDestroy {
   private mainWindowDestroying = false;
   private currentWindow?: TauriWindow;
 
-  constructor(private themeService: ThemeService) {
+  // Injected eagerly so every window advertises its call/VTT state and can run broadcasts
+  // started from other windows, even if it never opens a broadcast dialog itself.
+  constructor(private themeService: ThemeService, _crossWindowFeatures: CrossWindowFeaturesService) {
     // ThemeService constructor handles initial theme application to document root
   }
 

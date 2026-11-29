@@ -357,13 +357,26 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
     this.tabDragTransfer.write(event, tab, { hasLiveConnection: this.isActiveCallTab(tab) });
   }
 
-  onNativeTabDragEnd(tab: Tab) {
+  onNativeTabDragEnd(event: DragEvent, tab: Tab) {
     this.finishNativeTabDrag();
-    if (this.shouldPopOutUnhandledDrag(tab)) {
-      void this.openTabInTauriPanel(tab);
+
+    // A drop accepted by any window (including another app window) reports a non-'none' effect.
+    const droppedSomewhere = !!event.dataTransfer && event.dataTransfer.dropEffect !== 'none';
+    if (droppedSomewhere || !this.shouldPopOutUnhandledDrag(tab)) {
+      this.tabDragTransfer.clearSoon();
+      return;
     }
 
-    this.tabDragTransfer.clearSoon();
+    // The "handled" flag and the synced tab state written by the target window reach this
+    // window asynchronously, so give them a moment before deciding the drop was unhandled.
+    const sourcePane = tab.pane;
+    window.setTimeout(() => {
+      const current = this.tabService.getTabs().find(t => t.id === tab.id);
+      if (current && current.pane === sourcePane && this.shouldPopOutUnhandledDrag(current)) {
+        void this.openTabInTauriPanel(current);
+      }
+      this.tabDragTransfer.clearSoon();
+    }, 250);
   }
 
   onNativeTabDragOver(event: DragEvent) {

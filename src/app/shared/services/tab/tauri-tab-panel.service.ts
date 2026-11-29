@@ -16,6 +16,11 @@ export class TauriTabPanelService {
     const existing = await WebviewWindow.getByLabel(panel.id);
 
     if (existing) {
+      try {
+        if (await existing.isMinimized()) await existing.unminimize();
+      } catch (error) {
+        console.warn('Failed to restore tab panel window', error);
+      }
       await existing.setFocus();
       return true;
     }
@@ -31,8 +36,9 @@ export class TauriTabPanelService {
       focus: true,
       decorations: false,
       dragDropEnabled: false,
-      useHttpsScheme: true,
-      parent: 'main'
+      useHttpsScheme: true
+      // No `parent`: on Windows that makes the panel an *owned* window, which has no
+      // taskbar button and minimizes into a blank stub at the bottom-left of the screen.
     });
 
     return new Promise(resolve => {

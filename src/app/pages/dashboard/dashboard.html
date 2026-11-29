@@ -31,7 +31,7 @@
              [class.dragging]="draggingTabId === tab.id"
              draggable="true"
              (dragstart)="onNativeTabDragStart($event, tab)"
-             (dragend)="onNativeTabDragEnd(tab)"
+             (dragend)="onNativeTabDragEnd($event, tab)"
              (dragover)="onNativeTabDragOver($event)"
              (drop)="onNativeTabDrop($event, leftPaneId, tab)"
              (click)="selectTab(tab)">
@@ -111,7 +111,7 @@
                [class.dragging]="draggingTabId === tab.id"
                draggable="true"
                (dragstart)="onNativeTabDragStart($event, tab)"
-               (dragend)="onNativeTabDragEnd(tab)"
+               (dragend)="onNativeTabDragEnd($event, tab)"
                (dragover)="onNativeTabDragOver($event)"
                (drop)="onNativeTabDrop($event, rightPaneId, tab)"
                (click)="selectTab(tab)">

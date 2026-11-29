@@ -19,12 +19,12 @@ import { ServerService } from '../../shared/services/server/server';
 import { IChannel } from '../../shared/models/server/channel.model';
 import { Message, Attachment } from '../../shared/services/message/message';
 import { Video } from '../../shared/services/video/video';
-import { VttSync } from '../../shared/services/vttsync/vttsync';
 import { FileService } from '../../shared/services/file/file';
 import { UserService } from '../../shared/services/user/user';
 import { AuthService } from '../../shared/services/auth/auth';
 import { MediaKind, MediaPlaybackService, mediaKindOf } from '../../shared/services/media/media-playback.service';
 import { ObsidianVaultService } from '../../shared/services/ObsidianVault/obsidian-vault-service';
+import { CrossWindowFeaturesService } from '../../shared/services/window-state/cross-window-features.service';
 import { DomSanitizer, SafeHtml, SafeUrl } from '@angular/platform-browser';
 import type { BroadcastData, BroadcastEmbeddedFile, UploadedBroadcastAsset, BroadcastProcessingContext } from '../../shared/models/objects/broadcast-dialog/broadcast-dialog.model';
 export type { BroadcastData, BroadcastEmbeddedFile } from '../../shared/models/objects/broadcast-dialog/broadcast-dialog.model';
@@ -119,16 +119,22 @@ export class BroadcastDialog implements OnInit {
     private serverService: ServerService,
     private messageService: Message,
     private videoService: Video,
-    private vttSync: VttSync,
     private fileService: FileService,
     private userService: UserService,
     private authService: AuthService,
     private mediaPlaybackService: MediaPlaybackService,
     private obsidianVaultService: ObsidianVaultService,
-    private sanitizer: DomSanitizer
+    private sanitizer: DomSanitizer,
+    private crossWindowFeatures: CrossWindowFeaturesService
   ) {
     this.isComposerMode = !!data.composeMode;
+    // The call and VTT session may be running in another app window; use what any window has.
+    const featuresSubscription = this.crossWindowFeatures.features$.subscribe(features => {
+      this.isCallActive = features.callConnected;
+      this.isVttActive = features.vttConnected;
+    });
     this.dialogRef.afterClosed().subscribe(() => {
+      featuresSubscription.unsubscribe();
       this.releaseMediaPreview();
       this.previewObjectUrls.forEach(url => URL.revokeObjectURL(url));
     });
@@ -232,7 +238,7 @@ export class BroadcastDialog implements OnInit {
   }
 
   get canSetVttBackground(): boolean {
-    return this.hasImageContentForVtt && this.vttSync.canSetBroadcastBackground();
+    return this.hasImageContentForVtt && this.crossWindowFeatures.features.canSetVttBackground;
   }
 
   get canAddToBroadcastNotes(): boolean {
@@ -268,8 +274,7 @@ export class BroadcastDialog implements OnInit {
       });
     }
 
-    this.isCallActive = this.videoService.isCallConnected();
-    this.isVttActive = this.vttSync.isConnected;
+    this.crossWindowFeatures.refresh();
     this.currentSessionNotePath = this.getRememberedSessionNotePath();
     this.newBroadcastNotePath = this.getDefaultBroadcastNotePath();
     void this.refreshBroadcastNotesVaultState();
@@ -442,19 +447,21 @@ export class BroadcastDialog implements OnInit {
       // 5. Call Broadcast
       if (mediaKind && context.mediaForCall && this.mediaPlayback === 'call' && this.isCallActive) {
         console.log('[BroadcastDialog] Playing media on the call');
-        await this.mediaPlaybackService.playUploadedOnCall(
-          { url: context.mediaForCall.url, filename: context.mediaForCall.filename || this.data.filename || 'Broadcast media' },
-          mediaKind
-        );
+        await this.crossWindowFeatures.run({
+          type: 'call-media',
+          url: context.mediaForCall.url,
+          filename: context.mediaForCall.filename || this.data.filename || 'Broadcast media',
+          kind: mediaKind
+        });
       }
 
       if (this.broadcastToCall && this.isCallActive) {
         if (context.textForCall) {
           console.log('[BroadcastDialog] Broadcasting overlay text');
-          await this.videoService.broadcastOverlayText(context.textForCall);
+          await this.crossWindowFeatures.run({ type: 'call-overlay-text', text: context.textForCall });
         } else if (context.standaloneImageForCallVtt) {
           console.log('[BroadcastDialog] Broadcasting overlay image');
-          this.videoService.broadcastOverlayImage(context.standaloneImageForCallVtt);
+          await this.crossWindowFeatures.run({ type: 'call-overlay-image', url: context.standaloneImageForCallVtt });
         }
       }
 
@@ -462,29 +469,23 @@ export class BroadcastDialog implements OnInit {
       const imageForVtt = context.standaloneImageForCallVtt || context.embeddedImageForVtt;
       if (this.setTemporaryAtmosphereBackground && this.isCallActive && imageForVtt) {
         console.log('[BroadcastDialog] Setting temporary atmosphere background', imageForVtt);
-        this.videoService.broadcastTemporaryAtmosphereBackground(imageForVtt);
+        await this.crossWindowFeatures.run({ type: 'call-atmosphere', url: imageForVtt });
       }
 
       // 7. VTT Background Broadcast
       if (this.setVttBackground && imageForVtt) {
         console.log('[BroadcastDialog] Setting VTT background from broadcast', imageForVtt);
-        await this.vttSync.setBroadcastBackground(imageForVtt);
+        await this.crossWindowFeatures.run({ type: 'vtt-background', url: imageForVtt });
       }
 
       // 8. VTT Token Broadcast
       if (this.broadcastToVtt && this.isVttActive && imageForVtt) {
         console.log('[BroadcastDialog] Adding token to VTT', imageForVtt);
-        const engine = this.vttSync.getEngine();
-        if (engine) {
-          const tokenOptions = {
-            id: crypto.randomUUID(),
-            name: this.data.filename || 'broadcast-item',
-            icon: imageForVtt,
-            isPlayer: false
-          };
-          engine.addToken(100, 100, tokenOptions, false);
-          this.vttSync.broadcastAction('token-added', { x: 100, y: 100, options: tokenOptions });
-        }
+        await this.crossWindowFeatures.run({
+          type: 'vtt-token',
+          name: this.data.filename || 'broadcast-item',
+          icon: imageForVtt
+        });
       }
 
       this.dialogRef.close();
@@ -828,7 +829,10 @@ export class BroadcastDialog implements OnInit {
   }
 
   private getBroadcastSessionChannelId(): string {
-    return this.data.channelId || this.videoService.currentChannelId || '';
+    return this.data.channelId ||
+      this.videoService.currentChannelId ||
+      this.crossWindowFeatures.features.callChannelId ||
+      '';
   }
 
   private getSessionNoteStorageKey(): string | null {

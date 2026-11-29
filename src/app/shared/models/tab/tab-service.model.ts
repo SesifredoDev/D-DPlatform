@@ -26,6 +26,8 @@ export interface TabPanel {
 export interface TabSyncMessage {
   type: 'state' | 'state-request';
   sourceId: string;
+  revision?: number;
+  authorId?: string;
   tabs?: Tab[];
   panels?: TabPanel[];
 }
